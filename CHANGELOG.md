@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.6 — 24 November 2026
+
+- **Settings choices look like the app.** Sort order and grid columns opened the
+  framework's grey AlertDialog, the one screen where the theme you picked stopped
+  mattering. They are now a sheet in the app's own colours, with an accent ring on the
+  chosen row.
+- **The viewer's actions moved to the bottom, with words.** Share, Edit and Details were
+  three unlabelled glyphs in the top bar; a pencil does not say "edit" to everyone. Back
+  and the counter stay at the top.
+- **Developer card figures brought up to date** from the suite's own generator
+  (`nijatva-core/tools/generate_devinfo.py`): 28 repositories, 25 apps, 11 with code,
+  read on 24 November 2026. The generator was still pointed at the old `vasudev-work`
+  account, which is why the card had been drifting.
+
 ## 0.1.5 — 17 November 2026
 
 - **Edit now actually reaches the editor.** A debug build of a Nijatva app installs under

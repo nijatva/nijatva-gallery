@@ -80,6 +80,10 @@ class ViewerPage(
             buildBar(),
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP),
         )
+        addView(
+            buildActions(),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM),
+        )
 
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -127,11 +131,51 @@ class ViewerPage(
         }
         bar.addView(iconButton(Glyph.Kind.BACK) { host.back() })
         bar.addView(counter, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(iconButton(Glyph.Kind.SHARE) { current()?.let { host.share(it) } })
-        bar.addView(iconButton(Glyph.Kind.EDIT) { current()?.let { edit(it) } })
-        bar.addView(iconButton(Glyph.Kind.INFO) { current()?.let { showInfo(it) } })
+        // A spacer keeps the counter optically centred now that the three actions
+        // have moved to the bottom, where their labels have room.
+        bar.addView(View(context), LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
         return bar
     }
+
+    /**
+     * The actions, at the bottom and with words under the icons.
+     *
+     * Three unlabelled glyphs in the top bar made people guess what the pencil did;
+     * a caption costs one line and answers the question before it is asked.
+     */
+    private fun buildActions(): View {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(context.dp(8), context.dp(10), context.dp(8), context.dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(0xC0000000.toInt(), 0x00000000),
+            )
+        }
+        bar.addView(action(Glyph.Kind.SHARE, "Share") { current()?.let { host.share(it) } })
+        bar.addView(action(Glyph.Kind.EDIT, "Edit") { current()?.let { edit(it) } })
+        bar.addView(action(Glyph.Kind.INFO, "Details") { current()?.let { showInfo(it) } })
+        return bar
+    }
+
+    private fun action(kind: Glyph.Kind, caption: String, onClick: () -> Unit): View =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            setPadding(0, context.dp(4), 0, 0)
+            setOnClickListener { onClick() }
+            addView(
+                Glyph(context, kind, 0xFFFFFFFF.toInt(), 22),
+                LinearLayout.LayoutParams(context.dp(22), context.dp(22)),
+            )
+            addView(
+                label(context, caption, 11.5f, 0xFFFFFFFF.toInt(), medium = true).apply {
+                    setPadding(0, context.dp(5), 0, 0)
+                },
+            )
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
 
     private fun iconButton(kind: Glyph.Kind, onClick: () -> Unit): View = FrameLayout(context).apply {
         layoutParams = LinearLayout.LayoutParams(context.dp(44), context.dp(44))

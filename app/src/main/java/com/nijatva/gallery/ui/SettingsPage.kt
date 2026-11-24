@@ -1,6 +1,5 @@
 package com.nijatva.gallery.ui
 
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -146,29 +145,26 @@ class SettingsPage(context: Context, private val host: Host) : LinearLayout(cont
 
     private fun chooseSort() {
         val values = SortOrder.values()
-        AlertDialog.Builder(context)
-            .setTitle("Sort order")
-            .setSingleChoiceItems(
-                values.map { it.label }.toTypedArray(),
-                host.settings.sort.ordinal,
-            ) { dialog, which ->
-                host.updateSettings(host.settings.copy(sort = values[which]))
-                dialog.dismiss()
-            }
-            .show()
+        ChoiceSheet(
+            context = context,
+            title = "Sort order",
+            labels = values.map { it.label },
+            selected = host.settings.sort.ordinal,
+        ) { index ->
+            host.updateSettings(host.settings.copy(sort = values[index]))
+        }.show()
     }
 
     private fun chooseColumns() {
         val choices = intArrayOf(2, 3, 4, 5)
-        val labels = choices.map { "$it per row" }.toTypedArray()
-        val current = choices.indexOf(host.settings.columns).coerceAtLeast(0)
-        AlertDialog.Builder(context)
-            .setTitle("Grid columns")
-            .setSingleChoiceItems(labels, current) { dialog, which ->
-                host.updateSettings(host.settings.copy(columns = choices[which]))
-                dialog.dismiss()
-            }
-            .show()
+        ChoiceSheet(
+            context = context,
+            title = "Grid columns",
+            labels = choices.map { "$it per row" },
+            selected = choices.indexOf(host.settings.columns).coerceAtLeast(0),
+        ) { index ->
+            host.updateSettings(host.settings.copy(columns = choices[index]))
+        }.show()
     }
 
     private fun sendFeedback() {
