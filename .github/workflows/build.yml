@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# packages: read is for nijatva-guard and nijatva-core, which live in GitHub Packages.
+permissions:
+  contents: read
+  packages: read
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -26,6 +31,9 @@ jobs:
       # used here: its licence step fails on the hosted image ("sdkmanager --licenses"
       # exits 1) and takes the whole job down in twenty seconds.
       - name: Assemble debug APK
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Verify the APK is signed
@@ -36,6 +44,14 @@ jobs:
           fi
           echo "using $APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+
+      # nijatva-qa, tier 1: what actually shipped, checked against the suite's policy for
+      # a media app - package, permissions, banned SDKs in the dex, signer, size.
+      - name: Policy check (nijatva-qa)
+        run: |
+          git clone --depth 1 https://github.com/nijatva/nijatva-qa.git /tmp/nijatva-qa
+          python3 -m pip install --quiet -r /tmp/nijatva-qa/requirements-qa.txt
+          python3 /tmp/nijatva-qa/njqa.py apk app/build/outputs/apk/debug/app-debug.apk --class media
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

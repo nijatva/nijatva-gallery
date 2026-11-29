@@ -89,6 +89,21 @@ Tests: `npm install jsdom && node web/test/run.js` — nineteen checks over the 
 grouping, viewer, paging, details and appearance, run against the real file in a simulated
 DOM.
 
+## What this project leans on
+
+The suite is more than this repository, and these are the parts that touch it — including
+the ones it does not use yet, and why.
+
+| Repository | In this app |
+|---|---|
+| **nijatva-guard** | **Used.** The Gradle plugin `in.nijatva.guard` runs on `check`, so a Google Play Services, Firebase, Play Core or ad/analytics SDK on any classpath — transitive included — fails the build instead of relying on good intentions. |
+| **nijatva-qa** | **Used.** CI runs `njqa.py apk --class media` on the built APK: package, permissions, banned SDKs in the dex, signer, size, against the suite's policy for a media app. It passes on this APK. |
+| **nijatva-core** | **Copied, not consumed.** The nine files under `com/nijatva/signature` are core's signature kit, inline. They should be `implementation("com.nijatva:signature:1.0.1")` — but core 1.0.0 predates the regenerated figures, and switching now would put the old numbers back on the Developer card. The repository is already declared in `settings.gradle.kts` for the day 1.0.1 exists. |
+| **nijatva-design** | Not used. The launcher icons are committed PNGs generated from the flower art; the design repository holds the SVG sources for the suite's icons. |
+| **nijatva-suite** | Not used yet. The gallery is not in `index-v1.json` — that needs a release to point at, which this app does not have since 0.1.3. |
+| **nijatva-interop-tests** | Not used. That repository states it tests nothing yet; the contracts in `nijatva-core/INTEROP.md` are not implemented in the shipped APKs. |
+| **nijatva-templates** | Not used. It generates a new app that is correct on its first commit; this app predates it. Its policy gates are what guard and qa are, applied by hand. |
+
 ## Build
 
 1. Open the project folder in Android Studio (Ladybug or newer).
