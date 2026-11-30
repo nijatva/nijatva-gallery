@@ -2,17 +2,6 @@ pluginManagement {
     repositories {
         google()
         maven { url = uri("https://repo1.maven.org/maven2") }
-        // nijatva-guard: the build fails if Google Play Services, Firebase, Play Core or an
-        // ad/analytics SDK is on any classpath. Published to GitHub Packages, which needs a
-        // token even to read - GITHUB_TOKEN in CI, a PAT with read:packages locally.
-        maven {
-            name = "NijatvaGuard"
-            url = uri("https://maven.pkg.github.com/nijatva/nijatva-guard")
-            credentials {
-                username = System.getenv("GITHUB_ACTOR") ?: ""
-                password = System.getenv("GITHUB_TOKEN") ?: ""
-            }
-        }
         gradlePluginPortal()
     }
 }
