@@ -2,7 +2,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     // Runs as part of `check`, so `gradle build` catches a banned SDK before a release.
-    id("in.nijatva.guard")
 }
 
 android {

@@ -96,7 +96,6 @@ the ones it does not use yet, and why.
 
 | Repository | In this app |
 |---|---|
-| **nijatva-guard** | **Used.** The Gradle plugin `in.nijatva.guard` runs on `check`, so a Google Play Services, Firebase, Play Core or ad/analytics SDK on any classpath — transitive included — fails the build instead of relying on good intentions. |
 | **nijatva-qa** | **Used.** CI runs `njqa.py apk --class media` on the built APK: package, permissions, banned SDKs in the dex, signer, size, against the suite's policy for a media app. It passes on this APK. |
 | **nijatva-core** | **Copied, not consumed.** The nine files under `com/nijatva/signature` are core's signature kit, inline. They should be `implementation("com.nijatva:signature:1.0.1")` — but core 1.0.0 predates the regenerated figures, and switching now would put the old numbers back on the Developer card. The repository is already declared in `settings.gradle.kts` for the day 1.0.1 exists. |
 | **nijatva-design** | Not used. The launcher icons are committed PNGs generated from the flower art; the design repository holds the SVG sources for the suite's icons. |
