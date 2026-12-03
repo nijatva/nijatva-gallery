@@ -44,6 +44,13 @@ jobs:
           echo "using $APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nijatva-gallery-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
       # nijatva-qa, tier 1: what actually shipped, checked against the suite's policy for
       # a media app - package, permissions, banned SDKs in the dex, signer, size.
       - name: Policy check (nijatva-qa)
@@ -51,10 +58,3 @@ jobs:
           git clone --depth 1 https://github.com/nijatva/nijatva-qa.git /tmp/nijatva-qa
           python3 -m pip install --quiet -r /tmp/nijatva-qa/requirements-qa.txt
           python3 /tmp/nijatva-qa/njqa.py apk app/build/outputs/apk/debug/app-debug.apk --class media
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nijatva-gallery-debug
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
