@@ -13,8 +13,8 @@ android {
         applicationId = "com.nijatva.gallery"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.2.0"
+        versionCode = 10
+        versionName = "0.2.1"
         resValue("string", "app_name", "Nijatva Gallery")
     }
 
@@ -23,6 +23,19 @@ android {
     // anyone can read lets someone sign an APK that installs over a debug install.
     // Release signing comes from the environment and is absent by default.
     signingConfigs {
+        // A test key, committed on purpose, and it signs nothing that goes to a store.
+        //
+        // Nijatva Vault's permission is protectionLevel="signature": the platform only
+        // grants it to an app signed with the same key as the vault. Testing the vault
+        // integration therefore needs both apps on one key, and the debug APKs this
+        // project hands out are the ones that have to match. A key anyone can read is
+        // useless for a real release - that is what NIJATVA_KEYSTORE is for.
+        create("suiteTest") {
+            storeFile = rootProject.file("keystore/nijatva-suite-test.jks")
+            storePassword = "nijatva"
+            keyAlias = "nijatva-suite"
+            keyPassword = "nijatva"
+        }
         if (System.getenv("NIJATVA_KEYSTORE") != null) {
             create("release") {
                 storeFile = file(System.getenv("NIJATVA_KEYSTORE"))
@@ -34,6 +47,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("suiteTest")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

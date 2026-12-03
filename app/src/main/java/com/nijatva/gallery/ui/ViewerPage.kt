@@ -185,14 +185,24 @@ class ViewerPage(
             isClickable = true
             setPadding(0, context.dp(4), 0, 0)
             setOnClickListener { onClick() }
+            // Both children are told to centre themselves: with a weighted column and a
+            // wrap-content label, the caption used to sit at the column's left edge while
+            // the glyph sat in the middle, so every label pointed at the wrong icon.
             addView(
                 Glyph(context, kind, 0xFFFFFFFF.toInt(), 22),
-                LinearLayout.LayoutParams(context.dp(22), context.dp(22)),
+                LinearLayout.LayoutParams(context.dp(22), context.dp(22)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                },
             )
             addView(
                 label(context, caption, 11.5f, 0xFFFFFFFF.toInt(), medium = true).apply {
+                    gravity = Gravity.CENTER
                     setPadding(0, context.dp(5), 0, 0)
                 },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
             )
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }

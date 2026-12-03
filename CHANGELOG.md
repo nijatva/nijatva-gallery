@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.1 — 3 December 2026
+
+- **The viewer's action labels sit under their own icons.** Share, Edit and Details were
+  three weighted columns with a wrap-content caption, and the caption lined up with the
+  column's left edge while the glyph sat in the middle - so each label pointed at the
+  neighbour's icon.
+- **A test key both apps can share** (`keystore/nijatva-suite-test.jks`, alias
+  `nijatva-suite`, password `nijatva`), wired to the debug build. Nijatva Vault's
+  permission is `protectionLevel="signature"`, so the vault integration only works when
+  Gallery and Nijatva Vault are signed with the same key; this key exists so that can be
+  tested without the real suite key. It signs nothing that goes to a store - release
+  signing still comes from `NIJATVA_KEYSTORE`.
+
 ## 0.2.0 — 2 December 2026
 
 Nijatva Vault support, the way `nijatva-vault-prompts.md` asks for it.
