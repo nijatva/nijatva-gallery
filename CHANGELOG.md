@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.0 — 2 December 2026
+
+Nijatva Vault support, the way `nijatva-vault-prompts.md` asks for it.
+
+- **Move to Vault** on a selection: long press a photo or video in the Photos tab, pick
+  more, then Move to Vault. The action only appears when `VaultClient.isConnected`, which
+  means Nijatva Vault is installed *and* this build is signed with the suite key.
+- The copy is sealed in the vault **first** (`reserve` → `openOut` → close) and only then
+  are the originals deleted: `MediaStore.createDeleteRequest` on Android 11+, the
+  resolver on 10. Cancelling the system dialog keeps everything.
+- A **Vault** tab reads the vault through its provider: photos and videos, thumbnails
+  decrypted into this app's cache, and the cache is deleted when the viewer closes.
+- A locked vault says so and offers to open Nijatva Vault; it never shows an empty grid
+  and never falls back to ordinary storage.
+- `VaultClient.java` is copied in unchanged (`com.nijatva.vault.sdk`), and the manifest
+  carries `ACCESS_VAULT` (signature) plus a `<queries>` entry for the vault package.
+
+## 0.1.7 — 29 November 2026
+
+- **Video plays on a TextureView now, with the app's own controls.** Two things were
+  wrong with the platform VideoView: its picture is a separate surface layer, which is
+  why a video came out black in a screenshot, and the MediaController anchors itself to
+  the bottom of the video — directly underneath the new Share / Edit / Details bar, so
+  the scrub bar and the labels sat on top of each other. The controls (play/pause,
+  position, seek, duration) now sit in their own row above the action bar, the picture is
+  letterboxed rather than stretched, and the player is released when a page is recycled or
+  the viewer closes.
+- The action bar is near-opaque instead of a gradient, so nothing shows through it.
+
 ## 0.1.6 — 24 November 2026
 
 - **Settings choices look like the app.** Sort order and grid columns opened the

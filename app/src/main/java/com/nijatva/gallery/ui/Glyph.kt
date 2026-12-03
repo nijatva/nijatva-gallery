@@ -24,7 +24,7 @@ class Glyph(
     private val sizeDp: Int = 24,
 ) : View(context) {
 
-    enum class Kind { BACK, MORE, GRID, FOLDERS, GEAR, SHARE, INFO, PLAY, CLOSE, CHECK, THEME, SETTINGS, CAMERA, EDIT }
+    enum class Kind { BACK, MORE, GRID, FOLDERS, GEAR, SHARE, INFO, PLAY, PAUSE, CLOSE, CHECK, THEME, SETTINGS, CAMERA, EDIT, LOCK }
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -86,6 +86,26 @@ class Glyph(
                     close()
                 }
                 canvas.drawPath(triangle, fill)
+            }
+
+            Kind.PAUSE -> {
+                val barWidth = s * 0.13f
+                val top = h * 0.26f
+                val bottom = h * 0.74f
+                canvas.drawRoundRect(RectF(w * 0.34f, top, w * 0.34f + barWidth, bottom), barWidth / 2f, barWidth / 2f, fill)
+                canvas.drawRoundRect(RectF(w * 0.66f - barWidth, top, w * 0.66f, bottom), barWidth / 2f, barWidth / 2f, fill)
+            }
+
+            Kind.LOCK -> {
+                // Body, then a shackle: the smallest shape that reads as "locked".
+                canvas.drawRoundRect(
+                    RectF(left, h * 0.46f, right, bottom),
+                    s * 0.1f, s * 0.1f, stroke,
+                )
+                canvas.drawArc(
+                    RectF(w * 0.32f, top, w * 0.68f, h * 0.62f),
+                    180f, 180f, false, stroke,
+                )
             }
 
             Kind.CLOSE -> {

@@ -25,6 +25,21 @@ sealed interface Route {
     /** A photo or video handed over by another app through ACTION_VIEW. */
     data class External(val uri: String) : Route
 
+    /** The Vault shelf: what Nijatva Vault holds, read through its provider. */
+    data object Vault : Route
+
+    /**
+     * One item opened from the Vault shelf. [uri] points at a decrypted copy in this
+     * app's cache, which the viewer deletes when it closes.
+     */
+    data class VaultItem(
+        val uri: String,
+        val name: String,
+        val mime: String,
+        val size: Long,
+        val added: Long,
+    ) : Route
+
     data object Settings : Route
 
     data class Legal(val kind: LegalKind) : Route
@@ -73,6 +88,13 @@ interface Host {
 
     fun toast(message: String)
 
+    /**
+     * Copies the originals into Nijatva Vault, then deletes them from the phone.
+     *
+     * Never the other way round: a failed copy must leave the photo where it was.
+     */
+    fun moveToVault(items: List<MediaItem>)
+
     fun openViewer(albumId: Long?, index: Int) = open(Route.Viewer(albumId, index))
 
     fun openSettings() = open(Route.Settings)
@@ -80,6 +102,8 @@ interface Host {
     fun openLegal(kind: LegalKind) = open(Route.Legal(kind))
 
     fun openAlbum(id: Long) = open(Route.Album(id))
+
+    fun openVault() = open(Route.Vault)
 
     fun isLibraryLoading(): Boolean = false
 }

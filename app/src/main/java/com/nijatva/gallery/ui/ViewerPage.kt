@@ -2,29 +2,36 @@ package com.nijatva.gallery.ui
 
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.MediaController
 import android.widget.ScrollView
-import android.widget.VideoView
+import android.widget.SeekBar
 import androidx.exifinterface.media.ExifInterface
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.nijatva.gallery.NijatvaMediaIntents
 import com.nijatva.gallery.model.MediaItem
 import com.nijatva.gallery.util.Format
+import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * One photo or video at a time, swiped left and right.
@@ -50,6 +57,21 @@ class ViewerPage(
     private val decoder = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
     private val adapter = PagerAdapter()
+
+    /** Every player a page has opened, so none of them outlive the viewer. */
+    private val players = mutableListOf<MediaPlayer>()
+
+    private fun releasePlayers() {
+        players.forEach { player -> runCatching { player.release() } }
+        players.clear()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        releasePlayers()
+        // Decrypted vault previews do not outlive the screen that showed them.
+        File(context.cacheDir, "vault").listFiles()?.forEach { file -> file.delete() }
+    }
 
     init {
         setBackgroundColor(0xFF000000.toInt())
@@ -146,11 +168,9 @@ class ViewerPage(
     private fun buildActions(): View {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(context.dp(8), context.dp(10), context.dp(8), context.dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xC0000000.toInt(), 0x00000000),
-            )
+            setPadding(context.dp(8), context.dp(10), context.dp(8), context.dp(20))
+            // Near-opaque: the photo may run under it, the video's controls never do.
+            background = GradientDrawable().apply { setColor(0xE6000000.toInt()) }
         }
         bar.addView(action(Glyph.Kind.SHARE, "Share") { current()?.let { host.share(it) } })
         bar.addView(action(Glyph.Kind.EDIT, "Edit") { current()?.let { edit(it) } })
@@ -212,6 +232,17 @@ class ViewerPage(
             )
         }
 
+        override fun onViewRecycled(holder: PageHolder) {
+            // The page is gone from the window: let go of its player now, not at close.
+            val page = holder.frame.getChildAt(0)
+            (page?.tag as? MediaPlayer)?.let { player ->
+                runCatching { player.release() }
+                players.remove(player)
+            }
+            if (page != null) page.tag = null
+            holder.frame.removeAllViews()
+        }
+
         override fun getItemCount(): Int = items.size
     }
 
@@ -233,26 +264,199 @@ class ViewerPage(
         return image
     }
 
+    /**
+     * A video, played on a [TextureView] rather than a VideoView.
+     *
+     * Two things this fixes. A VideoView paints into its own surface layer, which is why
+     * a video comes out black in a screenshot and, inside a pager, can stay black on
+     * screen as well; a TextureView is an ordinary view and composites like one. And the
+     * controls are ours, laid out above the action bar: the platform MediaController
+     * anchors to the bottom of the video, so Share, Edit and Details were drawn on top of
+     * the scrub bar.
+     */
     private fun buildVideo(item: MediaItem): View {
-        val video = VideoView(context)
-        video.setBackgroundColor(0xFF000000.toInt())
-        val controller = MediaController(context)
-        controller.setAnchorView(video)
-        video.setMediaController(controller)
-        video.setVideoURI(item.uri)
-        video.setOnPreparedListener {
-            if (host.settings.autoplayVideos) video.start()
+        val wrapper = FrameLayout(context).apply { setBackgroundColor(0xFF000000.toInt()) }
+
+        val texture = TextureView(context)
+        wrapper.addView(
+            texture,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ).apply { bottomMargin = context.dp(CONTROLS_DP + ACTIONS_DP) },
+        )
+
+        val player = MediaPlayer()
+        players += player
+        wrapper.tag = player
+
+        var prepared = false
+        var videoWidth = 0
+        var videoHeight = 0
+
+        val playGlyph = Glyph(context, Glyph.Kind.PLAY, 0xFFFFFFFF.toInt(), 20)
+        val pauseGlyph = Glyph(context, Glyph.Kind.PAUSE, 0xFFFFFFFF.toInt(), 20).apply {
+            visibility = View.GONE
         }
-        video.setOnErrorListener { _, _, _ ->
+        val playPause = FrameLayout(context).apply {
+            isClickable = true
+            addView(playGlyph, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
+            addView(pauseGlyph, FrameLayout.LayoutParams(context.dp(20), context.dp(20), Gravity.CENTER))
+        }
+
+        val elapsed = label(context, "0:00", 11.5f, 0xFFFFFFFF.toInt(), medium = true)
+        val total = label(context, "0:00", 11.5f, 0xFFFFFFFF.toInt(), medium = true)
+
+        val seek = SeekBar(context).apply {
+            max = 1000
+            progressTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            thumbTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        }
+
+        val controls = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(12), 0, context.dp(16), 0)
+            addView(playPause, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+            addView(
+                elapsed,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = context.dp(10) },
+            )
+            addView(seek, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                total,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { leftMargin = context.dp(10) },
+            )
+        }
+
+        wrapper.addView(
+            controls,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                context.dp(CONTROLS_DP),
+                Gravity.BOTTOM,
+            ).apply { bottomMargin = context.dp(ACTIONS_DP) },
+        )
+
+        fun showPlaying(playing: Boolean) {
+            playGlyph.visibility = if (playing) View.GONE else View.VISIBLE
+            pauseGlyph.visibility = if (playing) View.VISIBLE else View.GONE
+        }
+
+        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                player.setSurface(Surface(surface))
+                applyVideoAspect(texture, videoWidth, videoHeight)
+            }
+
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                applyVideoAspect(texture, videoWidth, videoHeight)
+            }
+
+            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                player.setSurface(null)
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+        }
+
+        playPause.setOnClickListener {
+            if (!prepared) return@setOnClickListener
+            runCatching {
+                if (player.isPlaying) player.pause() else player.start()
+                showPlaying(player.isPlaying)
+            }
+        }
+
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                if (fromUser && prepared) {
+                    runCatching { player.seekTo((player.duration.toLong() * value / 1000L).toInt()) }
+                }
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar) = Unit
+
+            override fun onStopTrackingTouch(bar: SeekBar) = Unit
+        })
+
+        player.setOnPreparedListener { media ->
+            prepared = true
+            total.text = Format.duration(media.duration.toLong())
+            if (host.settings.autoplayVideos) media.start()
+            showPlaying(media.isPlaying)
+        }
+        player.setOnVideoSizeChangedListener { _, width, height ->
+            videoWidth = width
+            videoHeight = height
+            applyVideoAspect(texture, width, height)
+        }
+        player.setOnCompletionListener { showPlaying(false) }
+        player.setOnErrorListener { _, _, _ ->
             host.toast("This video will not play here.")
             true
         }
-        return video
+
+        runCatching {
+            player.setDataSource(context, item.uri)
+            player.prepareAsync()
+        }.onFailure {
+            host.toast("This video will not play here.")
+        }
+
+        // A half-second tick keeps the bar honest without a listener per frame; it stops
+        // itself the moment the page leaves the window.
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!wrapper.isAttachedToWindow) return
+                if (prepared) {
+                    runCatching {
+                        val duration = player.duration.coerceAtLeast(1)
+                        seek.progress = (1000L * player.currentPosition / duration).toInt()
+                        elapsed.text = Format.duration(player.currentPosition.toLong())
+                        showPlaying(player.isPlaying)
+                    }
+                }
+                main.postDelayed(this, 500)
+            }
+        }
+        main.post(ticker)
+
+        return wrapper
+    }
+
+    /** Letterbox the picture inside the texture view instead of stretching it. */
+    private fun applyVideoAspect(texture: TextureView, videoWidth: Int, videoHeight: Int) {
+        if (videoWidth <= 0 || videoHeight <= 0) return
+        val viewWidth = texture.width.toFloat()
+        val viewHeight = texture.height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) return
+
+        val ratio = min(viewWidth / videoWidth, viewHeight / videoHeight)
+        val matrix = Matrix()
+        matrix.setScale(ratio, ratio)
+        matrix.postTranslate(
+            (viewWidth - videoWidth * ratio) / 2f,
+            (viewHeight - videoHeight * ratio) / 2f,
+        )
+        texture.setTransform(matrix)
     }
 
     /** Screen-sized decode: ImageDecoder downsamples while it reads, not after. */
     private fun decode(item: MediaItem, targetPx: Int): Bitmap? = try {
-        val source = ImageDecoder.createSource(context.contentResolver, item.uri)
+        // A vault item is a file in this app's cache, not a MediaStore row.
+        val source = if (item.uri.scheme == "file") {
+            ImageDecoder.createSource(File(item.uri.path.orEmpty()))
+        } else {
+            ImageDecoder.createSource(context.contentResolver, item.uri)
+        }
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val width = info.size.width
@@ -355,5 +559,13 @@ class ViewerPage(
             rows += "EXIF" to "Not readable"
         }
         return rows
+    }
+
+    private companion object {
+        /** Height of the video's own control row, in dp. */
+        const val CONTROLS_DP = 48
+
+        /** Height of the Share / Edit / Details bar the viewer draws itself. */
+        const val ACTIONS_DP = 78
     }
 }

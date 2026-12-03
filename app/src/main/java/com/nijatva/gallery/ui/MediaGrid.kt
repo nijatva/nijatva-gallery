@@ -34,9 +34,21 @@ class MediaGridView(
         itemAnimator = null
     }
 
-    private val adapter = MediaGridAdapter(context, host.thumbs()) { index ->
-        host.openViewer(albumId, index)
-    }
+    /**
+     * Long press starts a selection; a tap then toggles. With nothing selected a tap
+     * opens the viewer, which is what a tap should always mean when nothing is picked.
+     */
+    private val selected = linkedSetOf<Long>()
+
+    private val adapter = MediaGridAdapter(
+        context = context,
+        thumbs = host.thumbs(),
+        onClick = { index -> if (selected.isEmpty()) host.openViewer(albumId, index) else toggle(index) },
+        onLongClick = { index -> toggle(index) },
+    )
+
+    /** Told the number of picked items whenever the selection changes. */
+    var onSelectionChanged: ((Int) -> Unit)? = null
 
     private val empty = label(context, "", 14f, Palette.muted).apply {
         gravity = Gravity.CENTER
@@ -50,7 +62,26 @@ class MediaGridView(
         refresh()
     }
 
+    /** The picked items, in the order the grid shows them. */
+    fun selectedItems(): List<MediaItem> = adapter.items().filter { it.id in selected }
+
+    fun clearSelection() {
+        selected.clear()
+        adapter.showSelection(selected)
+        onSelectionChanged?.invoke(0)
+    }
+
+    private fun toggle(index: Int) {
+        val item = adapter.items().getOrNull(index) ?: return
+        if (!selected.add(item.id)) selected.remove(item.id)
+        adapter.showSelection(selected)
+        onSelectionChanged?.invoke(selected.size)
+    }
+
     fun refresh() {
+        selected.clear()
+        adapter.showSelection(selected)
+        onSelectionChanged?.invoke(0)
         val items = host.itemsFor(albumId)
         adapter.submit(items)
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
@@ -66,12 +97,21 @@ private class MediaGridAdapter(
     private val context: Context,
     private val thumbs: Thumbnails,
     private val onClick: (Int) -> Unit,
+    private val onLongClick: (Int) -> Unit,
 ) : RecyclerView.Adapter<MediaGridAdapter.Holder>() {
 
     private var items: List<MediaItem> = emptyList()
+    private var selected: Set<Long> = emptySet()
 
     fun submit(next: List<MediaItem>) {
         items = next
+        notifyDataSetChanged()
+    }
+
+    fun items(): List<MediaItem> = items
+
+    fun showSelection(ids: Set<Long>) {
+        selected = ids.toSet()
         notifyDataSetChanged()
     }
 
@@ -82,7 +122,12 @@ private class MediaGridAdapter(
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = items[position]
-        holder.cell.bind(item) { onClick(position) }
+        holder.cell.bind(
+            item = item,
+            selected = item.id in selected,
+            onClick = { onClick(position) },
+            onLongClick = { onLongClick(position) },
+        )
     }
 
     override fun getItemCount(): Int = items.size
@@ -111,12 +156,27 @@ private class MediaCell(context: Context, private val thumbs: Thumbnails) : Fram
 
     private val length = chip(context, "", 0x99000000.toInt(), 0xFFFFFFFF.toInt())
 
+    private val checkChip = FrameLayout(context).apply {
+        background = rounded(context, Palette.accent, 100)
+        visibility = View.GONE
+        addView(
+            Glyph(context, Glyph.Kind.CHECK, 0xFF121214.toInt(), 12),
+            FrameLayout.LayoutParams(context.dp(12), context.dp(12), Gravity.CENTER),
+        )
+    }
+
     init {
         setPadding(context.dp(2), context.dp(2), context.dp(2), context.dp(2))
         addView(image)
         addView(
             play,
             FrameLayout.LayoutParams(context.dp(22), context.dp(22), Gravity.CENTER),
+        )
+        addView(
+            checkChip,
+            FrameLayout.LayoutParams(context.dp(22), context.dp(22), Gravity.TOP or Gravity.END).apply {
+                setMargins(0, context.dp(6), context.dp(6), 0)
+            },
         )
         addView(
             length,
@@ -133,8 +193,11 @@ private class MediaCell(context: Context, private val thumbs: Thumbnails) : Fram
         super.onMeasure(widthMeasureSpec, widthMeasureSpec)
     }
 
-    fun bind(item: MediaItem, onClick: () -> Unit) {
+    fun bind(item: MediaItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
         thumbs.load(item, context.dp(260), image)
+
+        image.background = rounded(context, Palette.raised, 10, if (selected) Palette.accent else null)
+        checkChip.visibility = if (selected) View.VISIBLE else View.GONE
 
         if (item.isVideo) {
             play.visibility = View.VISIBLE
@@ -147,5 +210,9 @@ private class MediaCell(context: Context, private val thumbs: Thumbnails) : Fram
 
         contentDescription = item.name
         setOnClickListener { onClick() }
+        setOnLongClickListener {
+            onLongClick()
+            true
+        }
     }
 }

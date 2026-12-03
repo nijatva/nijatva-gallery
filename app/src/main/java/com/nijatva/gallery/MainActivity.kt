@@ -23,6 +23,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -33,16 +35,19 @@ import com.nijatva.gallery.library.MediaRepository
 import com.nijatva.gallery.library.Thumbnails
 import com.nijatva.gallery.model.Album
 import com.nijatva.gallery.model.MediaItem
+import com.nijatva.gallery.model.MediaKind
 import com.nijatva.gallery.settings.Settings
 import com.nijatva.gallery.settings.SettingsStore
 import com.nijatva.gallery.share.ExifStrip
 import com.nijatva.gallery.ui.AlbumPage
 import com.nijatva.gallery.ui.Host
+import com.nijatva.vault.sdk.VaultClient
 import com.nijatva.gallery.ui.HomePage
 import com.nijatva.gallery.ui.LegalPage
 import com.nijatva.gallery.ui.Palette
 import com.nijatva.gallery.ui.Route
 import com.nijatva.gallery.ui.SettingsPage
+import com.nijatva.gallery.ui.VaultPage
 import com.nijatva.gallery.ui.ViewerPage
 import com.nijatva.gallery.ui.dp
 import com.nijatva.gallery.ui.label
@@ -71,6 +76,20 @@ class MainActivity : AppCompatActivity(), Host {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * The system's delete dialog. The originals are removed only after the vault has the
+     * copy; a cancelled dialog leaves the library exactly as it was.
+     */
+    private val deleteLauncher =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                toast("Moved to the vault.")
+            } else {
+                toast("The originals were kept.")
+            }
+            reloadLibrary()
+        }
 
     override var settings: Settings = Settings()
         private set
@@ -382,6 +401,78 @@ class MainActivity : AppCompatActivity(), Host {
         )
     }
 
+    override fun moveToVault(items: List<MediaItem>) {
+        if (items.isEmpty()) return
+
+        if (!VaultClient.isConnected(this)) {
+            toast("Nijatva Vault is not available to this build.")
+            return
+        }
+
+        // Asked now, not at launch: a locked vault stops here, it never falls back to
+        // leaving the file in ordinary storage.
+        val unlocked = runCatching { VaultClient.ping(this).getBoolean("unlocked") }.getOrDefault(false)
+        if (!unlocked) {
+            toast("Open Nijatva Vault to unlock.")
+            return
+        }
+
+        toast("Moving " + items.size + " to the vault…")
+
+        worker.execute {
+            val copied = ArrayList<MediaItem>()
+            for (item in items) {
+                val sealed = runCatching {
+                    val slot = VaultClient.reserve(
+                        this,
+                        item.name,
+                        item.mimeType.ifBlank { if (item.isVideo) "video/*" else "image/*" },
+                    )
+                    contentResolver.openInputStream(item.uri)?.use { input ->
+                        VaultClient.openOut(this, slot).use { output -> input.copyTo(output) }
+                    } ?: error("nothing to read")
+                    true
+                }.getOrDefault(false)
+                if (sealed) copied += item
+            }
+
+            main.post {
+                if (copied.isEmpty()) {
+                    toast("Nothing could be moved to the vault.")
+                    return@post
+                }
+                deleteOriginals(copied)
+            }
+        }
+    }
+
+    /** Removes the originals once the vault copy is sealed. */
+    private fun deleteOriginals(items: List<MediaItem>) {
+        val uris = items.map { it.uri }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val request = runCatching {
+                MediaStore.createDeleteRequest(contentResolver, uris).intentSender
+            }.getOrNull()
+            if (request != null) {
+                runCatching {
+                    deleteLauncher.launch(IntentSenderRequest.Builder(request).build())
+                }.onFailure {
+                    toast(items.size.toString() + " moved to the vault; the originals were kept.")
+                    reloadLibrary()
+                }
+                return
+            }
+        }
+
+        var deleted = 0
+        uris.forEach { uri ->
+            if (runCatching { contentResolver.delete(uri, null, null) }.getOrDefault(0) > 0) deleted++
+        }
+        toast(deleted.toString() + " moved to the vault.")
+        reloadLibrary()
+    }
+
     private fun build(route: Route): View = when (route) {
         Route.Home -> HomePage(this, this)
         is Route.Album -> {
@@ -395,6 +486,29 @@ class MainActivity : AppCompatActivity(), Host {
             albumId = null,
             startIndex = 0,
             explicit = listOf(ExternalItems.describe(this, Uri.parse(route.uri))),
+        )
+        Route.Vault -> VaultPage(this, this)
+        is Route.VaultItem -> ViewerPage(
+            this,
+            this,
+            albumId = null,
+            startIndex = 0,
+            explicit = listOf(
+                MediaItem(
+                    id = -1L,
+                    uri = Uri.parse(route.uri),
+                    kind = if (route.mime.startsWith("video/")) MediaKind.VIDEO else MediaKind.IMAGE,
+                    name = route.name,
+                    bucketId = -1L,
+                    bucketName = "Vault",
+                    dateSeconds = route.added / 1000L,
+                    sizeBytes = route.size,
+                    width = 0,
+                    height = 0,
+                    durationMs = 0L,
+                    mimeType = route.mime,
+                ),
+            ),
         )
         Route.Settings -> SettingsPage(this, this)
         is Route.Legal -> LegalPage(this, this, route.kind)
