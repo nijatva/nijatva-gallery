@@ -58,12 +58,32 @@ class ViewerPage(
     private val main = Handler(Looper.getMainLooper())
     private val adapter = PagerAdapter()
 
-    /** Every player a page has opened, so none of them outlive the viewer. */
-    private val players = mutableListOf<MediaPlayer>()
+    /**
+     * Every player a page has opened, by page index.
+     *
+     * Keyed, not just collected: ViewPager2 keeps the neighbouring pages alive, and two
+     * live players meant the previous video's sound carried on under the new picture.
+     */
+    private val players = mutableMapOf<Int, MediaPlayer>()
+
+    /** Pages whose player has reached onPrepared, so one can start on a swipe. */
+    private val ready = mutableSetOf<Int>()
 
     private fun releasePlayers() {
-        players.forEach { player -> runCatching { player.release() } }
+        players.values.forEach { player -> runCatching { player.release() } }
         players.clear()
+        ready.clear()
+    }
+
+    /** Only the page on screen may make a sound. */
+    private fun stopOthers(current: Int) {
+        players.forEach { (page, player) ->
+            if (page == current) return@forEach
+            runCatching {
+                if (player.isPlaying) player.pause()
+                player.seekTo(0)
+            }
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -110,6 +130,12 @@ class ViewerPage(
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 showCounter(position)
+                stopOthers(position)
+                // Swiping onto a video that was prepared while off screen starts it here;
+                // its onPrepared already ran, and only the page on screen may play.
+                if (host.settings.autoplayVideos && position in ready) {
+                    runCatching { players[position]?.start() }
+                }
             }
         })
 
@@ -235,7 +261,7 @@ class ViewerPage(
             val frame = holder.frame
             frame.removeAllViews()
             val item = items[position]
-            val page: View = if (item.isVideo) buildVideo(item) else buildPhoto(item)
+            val page: View = if (item.isVideo) buildVideo(item, position) else buildPhoto(item)
             frame.addView(
                 page,
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
@@ -245,9 +271,9 @@ class ViewerPage(
         override fun onViewRecycled(holder: PageHolder) {
             // The page is gone from the window: let go of its player now, not at close.
             val page = holder.frame.getChildAt(0)
-            (page?.tag as? MediaPlayer)?.let { player ->
-                runCatching { player.release() }
-                players.remove(player)
+            (page?.tag as? Int)?.let { index ->
+                players.remove(index)?.let { player -> runCatching { player.release() } }
+                ready.remove(index)
             }
             if (page != null) page.tag = null
             holder.frame.removeAllViews()
@@ -284,7 +310,7 @@ class ViewerPage(
      * anchors to the bottom of the video, so Share, Edit and Details were drawn on top of
      * the scrub bar.
      */
-    private fun buildVideo(item: MediaItem): View {
+    private fun buildVideo(item: MediaItem, position: Int): View {
         val wrapper = FrameLayout(context).apply { setBackgroundColor(0xFF000000.toInt()) }
 
         val texture = TextureView(context)
@@ -297,8 +323,8 @@ class ViewerPage(
         )
 
         val player = MediaPlayer()
-        players += player
-        wrapper.tag = player
+        players[position] = player
+        wrapper.tag = position
 
         var prepared = false
         var videoWidth = 0
@@ -399,8 +425,9 @@ class ViewerPage(
 
         player.setOnPreparedListener { media ->
             prepared = true
+            ready += position
             total.text = Format.duration(media.duration.toLong())
-            if (host.settings.autoplayVideos) media.start()
+            if (host.settings.autoplayVideos && position == pager.currentItem) media.start()
             showPlaying(media.isPlaying)
         }
         player.setOnVideoSizeChangedListener { _, width, height ->

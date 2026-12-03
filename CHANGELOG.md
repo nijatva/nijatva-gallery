@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2 — 3 December 2026
+
+- **A video no longer plays the previous video's sound.** ViewPager2 keeps the pages on
+  either side of the one on screen alive, and each of them had its own MediaPlayer: swipe
+  onto the next video and the one you left behind kept playing its audio underneath.
+  Players are now kept per page, and only the page on screen may make a sound - the rest
+  are paused and rewound when the page changes.
+- A video that was prepared while off screen starts when you swipe onto it, instead of
+  showing a still frame with a play button.
+
 ## 0.2.1 — 3 December 2026
 
 - **The viewer's action labels sit under their own icons.** Share, Edit and Details were
