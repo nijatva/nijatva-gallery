@@ -1,3 +1,10 @@
+> **Deprecated — superseded by [Nijatva Photos](https://github.com/nijatva/nijatva-photos).**
+>
+> This repository is no longer maintained. Nijatva Photos is the gallery of the suite now:
+> timeline with day headers, on-device AI, a vault, a 30-day trash, an in-app editor,
+> text selection on photos and search by the text written inside them. New work, fixes and
+> releases happen there. This code stays online for reference only.
+
 # Nijatva Gallery
 
 A local-first gallery for Android (`com.nijatva.gallery`): folders as albums, photos and
